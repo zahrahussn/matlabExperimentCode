@@ -1,0 +1,166 @@
+
+if stimset==1
+    load textureStim.mat
+elseif stimset==2
+    load textureStimC.mat
+elseif stimset==3
+    load textureStimD.mat
+end
+
+tmpStim = textureStim;
+
+imsize=160;
+numTex = 6;
+
+avgStim = zeros(imsize,imsize);
+
+
+
+fprintf('Setting up filters... \n');
+
+hf=zeros(imsize,imsize);
+
+% horizontal filters
+baseO=0;
+ho1 = baseO - 30;
+ho2 = baseO + 30;
+hf(:,:) = filter2d([],[],ho1,ho2,imsize);
+
+base1 = 90;
+vo1 = base1 - 30;
+vo2 = base1 + 30;
+sflo = 2;
+sfhi = 4;
+vsf = filter2d(sflo,sfhi,vo1,vo2,imsize); % thefilter=filter2d(lowf,highf,orient1,orient2,dim)
+
+
+for sn=1:numTex
+    curStim = squeeze(tmpStim(:,:,sn));
+    curStim = imresize(curStim, [imsize imsize]);
+    curStim = curStim - mean(curStim(:)); % center on zero
+    curSD = sqrt(var(curStim(:)));
+    curStim = curStim .* (1/curSD);
+    theTextures(:,:,sn) = curStim;
+    
+    filtTextures(:,:,sn) = bpimage(curStim,hf(:,:),0);
+    
+end
+
+nr = imsize;
+
+SNR = 1; %1.2;
+stimSD = 0.035;
+
+stimSDresp = 0.1;
+nzSDstim = 10.^(log10(stimSD) .* SNR); 
+nzSDresp = 10.^(log10(stimSDresp) .* SNR);
+
+whiteNzSD = 0.1; % this is added on top of all trials (but not during response screen)
+
+
+
+%% START EXPERIMENT
+curTrial=0;
+
+rotAngle=0;
+respRotAngle=rotAngle;
+
+
+% Make thumbnail stuff:
+itemLocs = zeros(6,2);
+hv = screenWidth / 3;
+thumbnailsize=round(imsize/1.25);
+thumbnailImages=zeros(thumbnailsize,thumbnailsize,numTex);
+
+for kk=1:numTex
+    if (kk<=(numTex/2))
+        itemLocs(kk,1)= wrect(RectTop)+round(1*thumbnailsize);
+        itemLocs(kk,2) = wrect(RectLeft) + round(hv/2+(kk-1)*(hv));
+    else
+        itemLocs(kk,1)= wrect(RectBottom)-round(1*thumbnailsize);
+        itemLocs(kk,2) = wrect(RectLeft) + round(hv/2+(kk-4)*(hv));
+    end;
+end;
+
+
+% horz filtered thumbnails
+for kk=1:numTex
+    thumbnailImagesH(:,:,kk)=imresize(filtTextures(:,:,kk),[thumbnailsize,thumbnailsize]);
+    thumbnailImagesH(:,:,kk)=imrotate(thumbnailImagesH(:,:,kk),respRotAngle);
+    tmpthumb = squeeze(thumbnailImagesH(:,:,kk));
+    thumbnailImagesH(:,:,kk) = (stimSDresp/sqrt(var(tmpthumb(:)))) .* thumbnailImagesH(:,:,kk);
+    thumbnailImagesH(:,:,kk)=avgLum*(1+thumbnailImagesH(:,:,kk));
+    thumbnailImagesH(:,:,kk)=pbLum2BS(thumbnailImagesH(:,:,kk),L,B);
+    
+    thumbnailImagesHnz(:,:,kk)=imresize(filtTextures(:,:,kk),[thumbnailsize,thumbnailsize]);
+    
+end;
+
+
+%% START TRIALS
+
+curTrial = 0
+
+for cT=1:numTrials
+    curTrial = curTrial+1;
+        
+    % set up trial conditions
+    curStimID=stimConditions(cT,1);
+    targStim=filtTextures(:,:,curStimID);
+    curCO = 1; % only training on horizontal
+                
+    tmpContrast = sqrt(var(targStim(:)));
+    targStim = (stimSD/tmpContrast).*(targStim);
+        
+    vertNoise = noise2d(imsize,1,-4.2,4.2); % -4.2 to 4.2 were used to create original textures too
+    vertNoise = bpimage(vertNoise,vsf,0);
+    tmpContrastNz = sqrt(var(vertNoise(:)));
+          
+    vertNoiseStim = (nzSDstim/tmpContrastNz).*(vertNoise);
+          
+    finalStim = targStim + vertNoiseStim;
+        
+    % MAKE RESPONSE ALTERNATIVES WITH RANDOM VERT NOISE FOR EACH STIM ON EACH TRIAL
+    for kk=1:numTex
+                
+        % the following allows for different noise in all 6 exemplars, none of which match the stimulus noise
+        vertNoiseResp = noise2d(imsize,1,-4.2,4.2); % -4.2 to 4.2 were used to create original textures too
+        vertNoiseResp = bpimage(vertNoiseResp,vsf,0);
+        vertNoiseResp = imresize(vertNoiseResp, [thumbnailsize, thumbnailsize]);
+        tmpContrastNzResp = sqrt(var(vertNoiseResp(:)));
+        vertNoiseResp = (nzSDresp/tmpContrastNzResp).*(vertNoiseResp);
+
+        % this allows for image matching (the same stim noise is used in all 6 response exemplars 
+        % vertNoiseResp = (nzSDresp/tmpContrastNz).*imresize(vertNoise,[thumbnailsize, thumbnailsize]);
+                
+        tmpthumbHnz = squeeze(thumbnailImagesHnz(:,:,kk));
+        thumbnailImagesHnzFINAL(:,:,kk) = (stimSDresp/sqrt(var(tmpthumbHnz(:)))) .* thumbnailImagesHnz(:,:,kk);
+            
+        thumbnailImagesHnzFINAL(:,:,kk) = thumbnailImagesHnzFINAL(:,:,kk) + vertNoiseResp;
+          
+        thumbnailImagesHnzFINAL(:,:,kk)=avgLum*(1+thumbnailImagesHnzFINAL(:,:,kk));
+        thumbnailImagesHnzFINAL(:,:,kk)=pbLum2BS(thumbnailImagesHnzFINAL(:,:,kk),L,B);
+    end;
+         
+    thumbnailImages = thumbnailImagesHnzFINAL;
+            
+    whiteNz = whiteNzSD .* randn(size(finalStim));
+        
+    finalStim = finalStim + whiteNz;
+        
+
+    % convert from contrast to luminance:
+    stimLum=avgLum*(1+finalStim);
+        
+    % convert Luminance to BitStealing Numbers:
+    stimBSnumbers=pbLum2BS(stimLum,L,B);
+        
+    % finally, convert BS numbers to RGB values:
+    stimRGBarray = pbBitStealing2RGB(stimBSnumbers,rgbMat,0);
+        
+    % make final stimulus
+    Stimulus1 = Screen('MakeTexture',window,stimRGBarray);
+
+end
+
+
