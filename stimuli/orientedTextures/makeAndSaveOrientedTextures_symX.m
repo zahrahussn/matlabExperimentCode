@@ -21,7 +21,7 @@ switch experiment
         sz     = 256;
         xref   = 90;
         bandx  = 80;
-        abmult = 0.5;        % original E1 equal component weighting
+        abmult = 0.65;        % original E1 equal component weighting
         xmult  = 1;
 
     case 'E2'
